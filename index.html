@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>東京歴史マップ</title>
+
+  <link
+    href="https://api.mapbox.com/mapbox-gl-js/v3.36.0/mapbox-gl.css"
+    rel="stylesheet"
+  >
+
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.36.0/mapbox-gl.js"></script>
+
+  <style>
+    html,
+    body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      font-family: sans-serif;
+    }
+
+    #map {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+    }
+
+    #basemap-control {
+      position: absolute;
+      z-index: 10;
+      top: 20px;
+      left: 20px;
+      background: rgba(255, 255, 255, 0.94);
+      padding: 10px 12px;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+      font-size: 13px;
+    }
+
+    #basemap-control strong {
+      display: block;
+      margin-bottom: 6px;
+    }
+
+    #basemap-control label {
+      display: block;
+      margin: 4px 0;
+      cursor: pointer;
+    }
+
+    #timeline {
+      position: absolute;
+      z-index: 10;
+      left: 50%;
+      bottom: 30px;
+      transform: translateX(-50%);
+      width: 460px;
+      background: rgba(255, 255, 255, 0.94);
+      padding: 15px 25px;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+    }
+
+    #year {
+      text-align: center;
+      font-size: 24px;
+      font-weight: bold;
+      margin-bottom: 10px;
+    }
+
+    #year-slider,
+    #opacity-slider {
+      width: 100%;
+      cursor: pointer;
+    }
+
+    #year-labels,
+    #opacity-scale {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 5px;
+      font-size: 12px;
+    }
+
+    #timeline hr {
+      margin: 14px 0;
+      border: 0;
+      border-top: 1px solid #ccc;
+    }
+
+    #opacity-label {
+      text-align: center;
+      font-size: 14px;
+      margin-bottom: 6px;
+    }
+
+    #legend {
+      position: absolute;
+      z-index: 10;
+      right: 20px;
+      bottom: 30px;
+      width: 220px;
+      max-height: 70vh;
+      overflow-y: auto;
+      background: rgba(255, 255, 255, 0.94);
+      padding: 14px 16px;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+      font-size: 13px;
+    }
+
+    #legend h3 {
+      margin: 0 0 10px;
+      font-size: 16px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 5px 0;
+    }
+
+    .legend-swatch {
+      width: 18px;
+      height: 14px;
+      flex: 0 0 18px;
+      border: 1px solid rgba(0, 0, 0, 0.18);
+    }
+
+    .legend-id {
+      color: #666;
+      min-width: 28px;
+      font-size: 11px;
+    }
+
+    @media (max-width: 760px) {
+      #timeline {
+        width: calc(100% - 90px);
+        bottom: 15px;
+      }
+
+      #legend {
+        right: 10px;
+        bottom: 150px;
+        width: 190px;
+        max-height: 45vh;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div id="map"></div>
+
+  <div id="basemap-control">
+    <strong>背景地図</strong>
+
+    <label>
+      <input
+        type="radio"
+        name="basemap"
+        value="standard"
+        checked
+      >
+      通常地図
+    </label>
+
+    <label>
+      <input
+        type="radio"
+        name="basemap"
+        value="satellite"
+      >
+      衛星画像
+    </label>
+  </div>
+
+  <div id="timeline">
+    <div id="year">1862年</div>
+
+    <input
+      id="year-slider"
+      type="range"
+      min="0"
+      max="2"
+      step="1"
+      value="0"
+    >
+
+    <div id="year-labels">
+      <span>1862</span>
+      <span>1887</span>
+      <span>1907</span>
+    </div>
+
+    <hr>
+
+    <div id="opacity-label">歴史マップ透明度：70%</div>
+
+    <input
+      id="opacity-slider"
+      type="range"
+      min="0"
+      max="100"
+      step="5"
+      value="70"
+    >
+
+    <div id="opacity-scale">
+      <span>透明</span>
+      <span>不透明</span>
+    </div>
+  </div>
+
+  <div id="legend"></div>
+
+  <script>
+    // Mapbox public access token に置き換えてください。
+    mapboxgl.accessToken = 'pk.eyJ1IjoiYmFjaDk5MDk5IiwiYSI6ImNtOW0xMGUyaDAydGMya3B4eWVsNXppdXoifQ.KQXnxzenDLycdOTlm3Oulg';
+
+    // 通常版と衛星版の、Publish済みStyle URLに置き換えてください。
+    // 両Styleに map-lu1862 / map-lu1887 / map-lu1907 が必要です。
+    const styleUrls = {
+      standard: 'mapbox://styles/bach99099/cmx45ispx005601sqezwieu0r',
+      satellite: 'mapbox://styles/bach99099/cmx4hm5bf005w01sxgrcy4lal'
+    };
+
+    // 年代とレイヤーの対応。
+    // 1907年は1887年と同じ明治以降の凡例を使用します。
+    const periods = [
+      {
+        year: 1862,
+        layerId: 'map-lu1862',
+        legendKey: 'edo'
+      },
+      {
+        year: 1887,
+        layerId: 'map-lu1887',
+        legendKey: 'meiji'
+      },
+      {
+        year: 1907,
+        layerId: 'map-lu1907',
+        legendKey: 'meiji'
+      }
+    ];
+
+    const legends = {
+      edo: {
+        title: '江戸時代（1862年）',
+        items: [
+          [31, '#f096f0', '幕府用地'],
+          [33, '#fcb6fc', '幕府用地（その他）'],
+          [51, '#d7d7d7', '道路'],
+          [52, '#bebebe', 'その他の道路'],
+          [61, '#9bcdeb', '水面'],
+          [71, '#5faf87', '斜面・荒地'],
+          [121, '#fad280', '大名屋敷'],
+          [122, '#fafa80', '旗本屋敷'],
+          [201, '#bed2fa', '町人地'],
+          [202, '#eb3796', '河岸（1）'],
+          [203, '#eb3796', '河岸（2）'],
+          [301, '#9beb9b', '寺社地'],
+          [401, '#69e7d0', '農地（水田）'],
+          [402, '#e7e269', '農地（畑など）']
+        ]
+      },
+
+      meiji: {
+        title: '明治以降',
+        items: [
+          [1, '#eb3796', '河岸'],
+          [11, '#a0aadc', '民地'],
+          [31, '#ae2e37', '公共用地'],
+          [32, '#d74b4c', '公共用地（学校など）'],
+          [33, '#e08337', '公共用地（その他）'],
+          [39, '#9beb9b', '公共用地（公園）'],
+          [51, '#d7d7d7', '道路'],
+          [52, '#bebebe', 'その他の道路'],
+          [55, '#646464', '鉄道'],
+          [61, '#9bcdeb', '水面'],
+          [71, '#5faf87', '斜面・荒地'],
+          [301, '#9beb9b', '寺社地'],
+          [401, '#69e7d0', '農地（水田）'],
+          [402, '#e7e269', '農地（畑など）'],
+          [403, '#e7e269', '農地（その他）']
+        ]
+      }
+    };
+
+    let currentPeriodIndex = 0;
+    let currentOpacity = 0.7;
+    let currentBasemap = 'standard';
+
+    const map = new mapboxgl.Map({
+      container: 'map',
+      style: styleUrls.standard,
+      center: [139.76, 35.68],
+      zoom: 11
+    });
+
+    map.addControl(
+      new mapboxgl.NavigationControl(),
+      'top-right'
+    );
+
+    function renderLegend(legendKey, year) {
+      const legend = legends[legendKey];
+      const legendElement = document.getElementById('legend');
+
+      const title = legendKey === 'meiji'
+        ? `${legend.title}（${year}年）`
+        : legend.title;
+
+      const itemsHtml = legend.items.map(([id, color, name]) => {
+        return `
+          <div class="legend-item">
+            <span
+              class="legend-swatch"
+              style="background: ${color};"
+            ></span>
+            <span class="legend-id">${id}</span>
+            <span>${name}</span>
+          </div>
+        `;
+      }).join('');
+
+      legendElement.innerHTML = `
+        <h3>${title}</h3>
+        ${itemsHtml}
+      `;
+    }
+
+    function applyPeriod(index) {
+      currentPeriodIndex = Number(index);
+      const selectedPeriod = periods[currentPeriodIndex];
+
+      document.getElementById('year').textContent =
+        `${selectedPeriod.year}年`;
+
+      periods.forEach((period, periodIndex) => {
+        if (!map.getLayer(period.layerId)) {
+          return;
+        }
+
+        map.setLayoutProperty(
+          period.layerId,
+          'visibility',
+          periodIndex === currentPeriodIndex ? 'visible' : 'none'
+        );
+
+        map.setPaintProperty(
+          period.layerId,
+          'fill-opacity',
+          currentOpacity
+        );
+      });
+
+      renderLegend(
+        selectedPeriod.legendKey,
+        selectedPeriod.year
+      );
+    }
+
+    function setHistoricalOpacity(value) {
+      currentOpacity = Number(value) / 100;
+
+      periods.forEach((period) => {
+        if (!map.getLayer(period.layerId)) {
+          return;
+        }
+
+        map.setPaintProperty(
+          period.layerId,
+          'fill-opacity',
+          currentOpacity
+        );
+      });
+
+      document.getElementById('opacity-label').textContent =
+        `歴史マップ透明度：${value}%`;
+    }
+
+    function addNamePopup(layerId) {
+      map.on('click', layerId, (event) => {
+        if (!event.features || event.features.length === 0) {
+          return;
+        }
+
+        const feature = event.features[0];
+        const name = feature.properties.NAME;
+
+        if (!name) {
+          return;
+        }
+
+        new mapboxgl.Popup()
+          .setLngLat(event.lngLat)
+          .setText(name)
+          .addTo(map);
+      });
+
+      map.on('mouseenter', layerId, () => {
+        map.getCanvas().style.cursor = 'pointer';
+      });
+
+      map.on('mouseleave', layerId, () => {
+        map.getCanvas().style.cursor = '';
+      });
+    }
+
+    function restoreMapState() {
+      applyPeriod(currentPeriodIndex);
+      setHistoricalOpacity(Math.round(currentOpacity * 100));
+    }
+
+    function switchBasemap(type) {
+      if (!styleUrls[type] || type === currentBasemap) {
+        return;
+      }
+
+      currentBasemap = type;
+      map.setStyle(styleUrls[type]);
+
+      map.once('style.load', () => {
+        restoreMapState();
+      });
+    }
+
+    map.on('load', () => {
+      restoreMapState();
+
+      // レイヤーイベントは一度だけ登録します。
+      periods.forEach((period) => {
+        addNamePopup(period.layerId);
+      });
+
+      document
+        .getElementById('year-slider')
+        .addEventListener('input', (event) => {
+          applyPeriod(event.target.value);
+        });
+
+      document
+        .getElementById('opacity-slider')
+        .addEventListener('input', (event) => {
+          setHistoricalOpacity(event.target.value);
+        });
+
+      document
+        .querySelectorAll('input[name="basemap"]')
+        .forEach((radio) => {
+          radio.addEventListener('change', (event) => {
+            if (event.target.checked) {
+              switchBasemap(event.target.value);
+            }
+          });
+        });
+    });
+  </script>
+</body>
+</html>
