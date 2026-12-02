@@ -183,12 +183,12 @@
       >
       衛星画像
     </label>
-    <label class="admin-toggle">
-    <input
-        type="checkbox"
-        id="adminToggle" checked>
-        現在の行政界
+
+    <label>
+        <input type="checkbox" id="adminToggle" checked>
+        現在の行政境界
     </label>
+
   </div>
 
   <div id="timeline">
@@ -472,38 +472,27 @@
             }
           });
         });
+    const ADMIN_LAYER = 'map-admin-13000';
 
-    // ---------------------------------------
-    // 現在の行政界
-    // ---------------------------------------
+      document.getElementById('adminToggle').addEventListener('change', (e) => {
+            if (!map.getLayer(ADMIN_LAYER)) return;
 
-    map.addSource('current-admin-source', {
-        type: 'vector',
-        url: 'mapbox://mapbox.mapbox-streets-v8'
-    });
+        map.setLayoutProperty(
+            ADMIN_LAYER,
+         'visibility',
+         e.target.checked ? 'visible' : 'none'
+        );
 
-    map.addLayer({
-     id: 'current-admin-boundary',
-     type: 'line',
-    source: 'current-admin-source',
-    'source-layer': 'admin',
-    paint: {
-     'line-color': '#222222',
-     'line-width': 1.5,
-     'line-opacity': 0.85
-     }
-    });
-    
-    document.getElementById('adminToggle')
-    .addEventListener('change', (e) => {
+    // チェックボックスを操作した時
+        document.getElementById('adminToggle').addEventListener('change', () => {
+        updateAdminVisibility();
+        });
 
-      map.setLayoutProperty(
-        'current-admin-boundary',
-        'visibility',
-        e.target.checked ? 'visible' : 'none'
-      );
+    // 通常版 ⇔ 衛星版でStyleが読み込み直された時
+        map.on('style.load', () => {
+        updateAdminVisibility();
+        });
 
-    });
     });
   </script>
 </body>
