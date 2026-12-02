@@ -160,6 +160,58 @@
         max-height: 42vh;
       }
     }
+
+
+    .history-popup {
+      min-width: 220px;
+      padding: 2px 3px;
+      font-family: sans-serif;
+    }
+
+    .history-title {
+      margin-bottom: 10px;
+      padding-bottom: 7px;
+      border-bottom: 1px solid #ccc;
+      font-size: 15px;
+      font-weight: bold;
+    }
+
+    .history-row {
+      padding: 3px 0;
+    }
+
+    .history-year {
+      color: #777;
+      font-size: 11px;
+      font-weight: bold;
+    }
+
+    .history-name {
+      margin-top: 2px;
+      color: #222;
+      font-size: 14px;
+      line-height: 1.4;
+    }
+
+    .history-arrow {
+      margin: 1px 0;
+      color: #888;
+      font-size: 13px;
+      text-align: center;
+    }
+
+    .history-current {
+      margin-top: 3px;
+      padding: 7px 8px;
+      border-radius: 5px;
+      background: #eef5fb;
+    }
+
+    .history-category {
+      margin-top: 3px;
+      color: #777;
+      font-size: 10px;
+    }
   </style>
 </head>
 
@@ -386,16 +438,36 @@
           return;
         }
 
+        const isSelected = periodIndex === currentPeriodIndex;
+
+        if (period.layerType === 'raster') {
+          map.setLayoutProperty(
+            period.layerId,
+            'visibility',
+            isSelected ? 'visible' : 'none'
+          );
+
+          map.setPaintProperty(
+            period.layerId,
+            'raster-opacity',
+            isSelected ? currentOpacity : 0
+          );
+
+          return;
+        }
+
+        // 3時代のベクターは検索できるよう常にvisibleとし、
+        // 選択していない年代だけ透明にします。
         map.setLayoutProperty(
           period.layerId,
           'visibility',
-          periodIndex === currentPeriodIndex ? 'visible' : 'none'
+          'visible'
         );
 
         map.setPaintProperty(
           period.layerId,
-          period.layerType === 'raster' ? 'raster-opacity' : 'fill-opacity',
-          currentOpacity
+          'fill-opacity',
+          isSelected ? currentOpacity : 0
         );
       });
 
@@ -408,15 +480,19 @@
     function setHistoricalOpacity(value) {
       currentOpacity = Number(value) / 100;
 
-      periods.forEach((period) => {
+      periods.forEach((period, periodIndex) => {
         if (!map.getLayer(period.layerId)) {
           return;
         }
 
+        const isSelected = periodIndex === currentPeriodIndex;
+
         map.setPaintProperty(
           period.layerId,
-          period.layerType === 'raster' ? 'raster-opacity' : 'fill-opacity',
-          currentOpacity
+          period.layerType === 'raster'
+            ? 'raster-opacity'
+            : 'fill-opacity',
+          isSelected ? currentOpacity : 0
         );
       });
 
@@ -439,32 +515,206 @@
       );
     }
 
-    function addNamePopup(layerId) {
-      map.on('click', layerId, (event) => {
-        if (!event.features || event.features.length === 0) {
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#039;');
+    }
+
+    function getHistoricalNames(point) {
+      const historicalLayerIds = [
+        'map-lu1862',
+        'map-lu1887',
+        'map-lu1907'
+      ].filter((layerId) => map.getLayer(layerId));
+
+      if (historicalLayerIds.length === 0) {
+        return {};
+      }
+
+      const features = map.queryRenderedFeatures(point, {
+        layers: historicalLayerIds
+      });
+
+      const namesByLayer = {};
+
+      features.forEach((feature) => {
+        const layerId = feature.layer.id;
+        const properties = feature.properties || {};
+        const name = properties.NAME || properties.name;
+
+        if (name && !namesByLayer[layerId]) {
+          namesByLayer[layerId] = name;
+        }
+      });
+
+      return namesByLayer;
+    }
+
+    function getCurrentPlace(point) {
+      // 現在POIだけクリック位置の周囲30pxを検索します。
+      const searchRadius = 30;
+      const searchBox = [
+        [point.x - searchRadius, point.y - searchRadius],
+        [point.x + searchRadius, point.y + searchRadius]
+      ];
+
+      const features = map.queryRenderedFeatures(searchBox);
+
+      // POI候補だけを抽出します。
+      const poiFeatures = features.filter((feature) => {
+        const properties = feature.properties || {};
+        return properties.group === 'poi' && properties.name;
+      });
+
+      // 複数POIがある場合は、ラベル/地物の代表位置を画面座標へ変換し、
+      // クリック地点に最も近いものを採用します。
+      let nearestPoi = null;
+      let nearestDistance = Infinity;
+
+      poiFeatures.forEach((feature) => {
+        let lngLat = null;
+        const geometry = feature.geometry;
+
+        if (geometry && geometry.type === 'Point') {
+          lngLat = geometry.coordinates;
+        } else if (
+          geometry &&
+          geometry.type === 'MultiPoint' &&
+          geometry.coordinates &&
+          geometry.coordinates.length > 0
+        ) {
+          lngLat = geometry.coordinates[0];
+        }
+
+        // Point系でなければ検索結果の順序を利用するため後段の候補に残します。
+        if (!lngLat) {
           return;
         }
 
-        const feature = event.features[0];
-        const name = feature.properties.NAME;
+        const projected = map.project(lngLat);
+        const dx = projected.x - point.x;
+        const dy = projected.y - point.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
 
-        if (!name) {
-          return;
+        if (distance < nearestDistance) {
+          nearestDistance = distance;
+          nearestPoi = feature;
         }
-
-        new mapboxgl.Popup()
-          .setLngLat(event.lngLat)
-          .setText(name)
-          .addTo(map);
       });
 
-      map.on('mouseenter', layerId, () => {
-        map.getCanvas().style.cursor = 'pointer';
+      // POIがPointとして取得できない場合は、最初のPOI候補を使います。
+      const poiFeature = nearestPoi || poiFeatures[0];
+
+      if (poiFeature) {
+        console.log('現在POI発見:', poiFeature.properties);
+
+        return {
+          name: poiFeature.properties.name,
+          category:
+            poiFeature.properties.maki ||
+            poiFeature.properties.class ||
+            ''
+        };
+      }
+
+      // POIが無い場合は、現在のname付き地物を探します。
+      // 1670・1862・1887・1907の歴史レイヤーは除外します。
+      const historicalLayerIds = new Set([
+        RASTER_1670_LAYER_ID,
+        'map-lu1862',
+        'map-lu1887',
+        'map-lu1907'
+      ]);
+
+      const namedFeature = features.find((feature) => {
+        const properties = feature.properties || {};
+
+        return (
+          !historicalLayerIds.has(feature.layer.id) &&
+          properties.name
+        );
       });
 
-      map.on('mouseleave', layerId, () => {
-        map.getCanvas().style.cursor = '';
-      });
+      if (namedFeature) {
+        console.log('現在名称発見:', namedFeature.properties);
+
+        return {
+          name: namedFeature.properties.name,
+          category:
+            namedFeature.properties.maki ||
+            namedFeature.properties.class ||
+            ''
+        };
+      }
+
+      return {
+        name: '',
+        category: ''
+      };
+    }
+
+    function showPlaceHistory(event) {
+      const namesByLayer = getHistoricalNames(event.point);
+      const currentPlace = getCurrentPlace(event.point);
+
+      const historyRows = [
+        { year: 1862, layerId: 'map-lu1862' },
+        { year: 1887, layerId: 'map-lu1887' },
+        { year: 1907, layerId: 'map-lu1907' }
+      ];
+
+      const hasHistoricalName = historyRows.some(
+        (row) => namesByLayer[row.layerId]
+      );
+
+      if (!hasHistoricalName && !currentPlace.name) {
+        return;
+      }
+
+      const historyHtml = historyRows
+        .map((row, index) => {
+          const name = namesByLayer[row.layerId] || '該当データなし';
+          const arrow = index < historyRows.length - 1
+            ? '<div class="history-arrow">↓</div>'
+            : '';
+
+          return `
+            <div class="history-row">
+              <div class="history-year">${row.year}年</div>
+              <div class="history-name">${escapeHtml(name)}</div>
+            </div>
+            ${arrow}
+          `;
+        })
+        .join('');
+
+      const categoryHtml = currentPlace.category
+        ? `<div class="history-category">${escapeHtml(currentPlace.category)}</div>`
+        : '';
+
+      const popupHtml = `
+        <div class="history-popup">
+          <div class="history-title">この場所の変遷</div>
+          ${historyHtml}
+          <div class="history-arrow">↓</div>
+          <div class="history-row history-current">
+            <div class="history-year">現在</div>
+            <div class="history-name">
+              ${escapeHtml(currentPlace.name || '該当情報なし')}
+            </div>
+            ${categoryHtml}
+          </div>
+        </div>
+      `;
+
+      new mapboxgl.Popup({ maxWidth: '320px' })
+        .setLngLat(event.lngLat)
+        .setHTML(popupHtml)
+        .addTo(map);
     }
 
     function restoreMapState() {
@@ -504,8 +754,8 @@
     map.on('load', () => {
       restoreMapState();
 
-      periods.forEach((period) => {
-        addNamePopup(period.layerId);
+      map.on('click', (event) => {
+        showPlaceHistory(event);
       });
 
       document
