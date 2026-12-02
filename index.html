@@ -136,6 +136,13 @@
       font-size: 11px;
     }
 
+    .admin-toggle {
+      display: block;
+      margin-top: 8px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
     @media (max-width: 760px) {
       #timeline {
         width: calc(100% - 90px);
@@ -175,6 +182,12 @@
         value="satellite"
       >
       衛星画像
+    </label>
+    <label class="admin-toggle">
+    <input
+        type="checkbox"
+        id="adminToggle" checked>
+        現在の行政界
     </label>
   </div>
 
@@ -459,6 +472,38 @@
             }
           });
         });
+
+    // ---------------------------------------
+    // 現在の行政界
+    // ---------------------------------------
+
+    map.addSource('current-admin-source', {
+        type: 'vector',
+        url: 'mapbox://mapbox.mapbox-streets-v8'
+    });
+
+    map.addLayer({
+     id: 'current-admin-boundary',
+     type: 'line',
+    source: 'current-admin-source',
+    'source-layer': 'admin',
+    paint: {
+     'line-color': '#222222',
+     'line-width': 1.5,
+     'line-opacity': 0.85
+     }
+    });
+    
+    document.getElementById('adminToggle')
+    .addEventListener('change', (e) => {
+
+      map.setLayoutProperty(
+        'current-admin-boundary',
+        'visibility',
+        e.target.checked ? 'visible' : 'none'
+      );
+
+    });
     });
   </script>
 </body>
