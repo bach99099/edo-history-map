@@ -555,8 +555,8 @@
     }
 
     function getCurrentPlace(point) {
-      // 現在POIだけクリック位置の周囲30pxを検索します。
-      const searchRadius = 30;
+      // 現在POIだけクリック位置の周囲20pxを検索します。
+      const searchRadius = 20;
       const searchBox = [
         [point.x - searchRadius, point.y - searchRadius],
         [point.x + searchRadius, point.y + searchRadius]
@@ -632,9 +632,10 @@
 
       const namedFeature = features.find((feature) => {
         const properties = feature.properties || {};
+        const layerId = feature.layer?.id || '';
 
         return (
-          !historicalLayerIds.has(feature.layer.id) &&
+          !historicalLayerIds.has(layerId) &&
           properties.name
         );
       });
