@@ -142,25 +142,24 @@
       font-size: 11px;
     }
 
-    @media (max-width: 760px) {
-      #basemap-control {
-        top: 10px;
-        left: 10px;
-      }
-
-      #timeline {
-        width: calc(100% - 90px);
-        bottom: 15px;
-      }
-
-      #legend {
-        right: 10px;
-        bottom: 170px;
-        width: 190px;
-        max-height: 42vh;
-      }
+    .source-note {
+      margin-top: 14px;
+      padding-top: 10px;
+      border-top: 1px solid #ccc;
+      color: #555;
+      font-size: 11px;
+      line-height: 1.55;
     }
 
+    .source-note-title {
+      margin-bottom: 5px;
+      color: #444;
+      font-weight: bold;
+    }
+
+    .source-note-item {
+      margin: 3px 0;
+    }
 
     .history-popup {
       min-width: 220px;
@@ -174,6 +173,14 @@
       border-bottom: 1px solid #ccc;
       font-size: 15px;
       font-weight: bold;
+    }
+
+    .river-years {
+      margin-left: 8px;
+      color: #777;
+      font-size: 12px;
+      font-weight: normal;
+      white-space: nowrap;
     }
 
     .history-row {
@@ -212,6 +219,25 @@
       color: #777;
       font-size: 10px;
     }
+
+    @media (max-width: 760px) {
+      #basemap-control {
+        top: 10px;
+        left: 10px;
+      }
+
+      #timeline {
+        width: calc(100% - 90px);
+        bottom: 15px;
+      }
+
+      #legend {
+        right: 10px;
+        bottom: 170px;
+        width: 190px;
+        max-height: 42vh;
+      }
+    }
   </style>
 </head>
 
@@ -244,6 +270,11 @@
       <label>
         <input type="checkbox" id="rail-toggle" checked>
         現在の鉄道路線
+      </label>
+
+      <label>
+        <input type="checkbox" id="river-toggle" checked>
+        河川・水路
       </label>
     </div>
   </div>
@@ -292,18 +323,16 @@
     // Mapbox public access token に置き換えてください。
     mapboxgl.accessToken = 'pk.eyJ1IjoiYmFjaDk5MDk5IiwiYSI6ImNteDRrYzdnbDA2bmYyeHM1ZmZkZWt4bmgifQ.NOlOUREJKWrEzh2iknOosA';
 
-    // 通常版・衛星版のPublish済みStyle URL
     const styleUrls = {
       standard: 'mapbox://styles/bach99099/cmx45ispx005601sqezwieu0r',
       satellite: 'mapbox://styles/bach99099/cmx4hm5bf005w01sxgrcy4lal'
     };
 
-    // 現在との比較レイヤー
     const ADMIN_LAYER_ID = 'map-admin-13000';
     const RAIL_LAYER_ID = 'map-rail-13000';
+    const RIVER_LAYER_ID = 'e-t-river';
     const RASTER_1670_LAYER_ID = 'bach99099-tu7mmd';
 
-    // 年代と歴史レイヤー
     const periods = [
       {
         year: 1670,
@@ -384,6 +413,7 @@
     let currentBasemap = 'standard';
     let currentAdminVisible = true;
     let currentRailVisible = true;
+    let currentRiverVisible = true;
 
     const map = new mapboxgl.Map({
       container: 'map',
@@ -397,10 +427,17 @@
       'top-right'
     );
 
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#039;');
+    }
+
     function renderLegend(legendKey, year) {
       const legend = legends[legendKey];
-      const legendElement = document.getElementById('legend');
-
       const title = legendKey === 'meiji'
         ? `${legend.title}（${year}年）`
         : legend.title;
@@ -420,9 +457,25 @@
         })
         .join('');
 
-      legendElement.innerHTML = `
+      document.getElementById('legend').innerHTML = `
         <h3>${title}</h3>
         ${itemsHtml}
+
+        <div class="source-note">
+          <div class="source-note-title">出典</div>
+          <div class="source-note-item">
+            1670年: 寛文五枚図　(新版江戸大絵図)　国立国会図書館デジタルコレクション
+          </div>
+          <div class="source-note-item">
+            1862年: 大江戸復原図　東京都教育庁文化課
+          </div>
+          <div class="source-note-item">
+            1887年: 東京実測全図　内務省地理局
+          </div>
+          <div class="source-note-item">
+            1907年: 明治40年区別郵便図　東京郵便局
+          </div>
+        </div>
       `;
     }
 
@@ -456,8 +509,6 @@
           return;
         }
 
-        // 3時代のベクターは検索できるよう常にvisibleとし、
-        // 選択していない年代だけ透明にします。
         map.setLayoutProperty(
           period.layerId,
           'visibility',
@@ -515,15 +566,6 @@
       );
     }
 
-    function escapeHtml(value) {
-      return String(value)
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-        .replaceAll('"', '&quot;')
-        .replaceAll("'", '&#039;');
-    }
-
     function getHistoricalNames(point) {
       const historicalLayerIds = [
         'map-lu1862',
@@ -542,7 +584,7 @@
       const namesByLayer = {};
 
       features.forEach((feature) => {
-        const layerId = feature.layer.id;
+        const layerId = feature.layer?.id || '';
         const properties = feature.properties || {};
         const name = properties.NAME || properties.name;
 
@@ -555,7 +597,6 @@
     }
 
     function getCurrentPlace(point) {
-      // 現在POIだけクリック位置の周囲20pxを検索します。
       const searchRadius = 20;
       const searchBox = [
         [point.x - searchRadius, point.y - searchRadius],
@@ -564,41 +605,40 @@
 
       const features = map.queryRenderedFeatures(searchBox);
 
-      // POI候補だけを抽出します。
       const poiFeatures = features.filter((feature) => {
         const properties = feature.properties || {};
-        return properties.group === 'poi' && properties.name;
+
+        return (
+          properties.group === 'poi' &&
+          properties.name
+        );
       });
 
-      // 複数POIがある場合は、ラベル/地物の代表位置を画面座標へ変換し、
-      // クリック地点に最も近いものを採用します。
       let nearestPoi = null;
       let nearestDistance = Infinity;
 
       poiFeatures.forEach((feature) => {
-        let lngLat = null;
         const geometry = feature.geometry;
+        let coordinates = null;
 
-        if (geometry && geometry.type === 'Point') {
-          lngLat = geometry.coordinates;
+        if (geometry?.type === 'Point') {
+          coordinates = geometry.coordinates;
         } else if (
-          geometry &&
-          geometry.type === 'MultiPoint' &&
-          geometry.coordinates &&
-          geometry.coordinates.length > 0
+          geometry?.type === 'MultiPoint' &&
+          geometry.coordinates?.length
         ) {
-          lngLat = geometry.coordinates[0];
+          coordinates = geometry.coordinates[0];
         }
 
-        // Point系でなければ検索結果の順序を利用するため後段の候補に残します。
-        if (!lngLat) {
+        if (!coordinates) {
           return;
         }
 
-        const projected = map.project(lngLat);
-        const dx = projected.x - point.x;
-        const dy = projected.y - point.y;
-        const distance = Math.sqrt(dx * dx + dy * dy);
+        const projected = map.project(coordinates);
+        const distance = Math.hypot(
+          projected.x - point.x,
+          projected.y - point.y
+        );
 
         if (distance < nearestDistance) {
           nearestDistance = distance;
@@ -606,25 +646,23 @@
         }
       });
 
-      // POIがPointとして取得できない場合は、最初のPOI候補を使います。
       const poiFeature = nearestPoi || poiFeatures[0];
 
       if (poiFeature) {
-        console.log('現在POI発見:', poiFeature.properties);
+        const properties = poiFeature.properties || {};
 
         return {
-          name: poiFeature.properties.name,
+          name: properties.name || '',
           category:
-            poiFeature.properties.maki ||
-            poiFeature.properties.class ||
+            properties.maki ||
+            properties.class ||
             ''
         };
       }
 
-      // POIが無い場合は、現在のname付き地物を探します。
-      // 1670・1862・1887・1907の歴史レイヤーは除外します。
-      const historicalLayerIds = new Set([
+      const excludedLayerIds = new Set([
         RASTER_1670_LAYER_ID,
+        RIVER_LAYER_ID,
         'map-lu1862',
         'map-lu1887',
         'map-lu1907'
@@ -635,37 +673,137 @@
         const layerId = feature.layer?.id || '';
 
         return (
-          !historicalLayerIds.has(layerId) &&
+          !excludedLayerIds.has(layerId) &&
           properties.name
         );
       });
 
-      if (namedFeature) {
-        console.log('現在名称発見:', namedFeature.properties);
-
+      if (!namedFeature) {
         return {
-          name: namedFeature.properties.name,
-          category:
-            namedFeature.properties.maki ||
-            namedFeature.properties.class ||
-            ''
+          name: '',
+          category: ''
         };
       }
 
+      const properties = namedFeature.properties || {};
+
       return {
-        name: '',
-        category: ''
+        name: properties.name || '',
+        category:
+          properties.maki ||
+          properties.class ||
+          ''
       };
     }
 
+    function showRiverPopup(event) {
+      if (
+        !currentRiverVisible ||
+        !map.getLayer(RIVER_LAYER_ID)
+      ) {
+        return false;
+      }
+
+      // 細いラインを選択しやすくするため、周囲5pxを検索。
+      const tolerance = 5;
+      const searchBox = [
+        [event.point.x - tolerance, event.point.y - tolerance],
+        [event.point.x + tolerance, event.point.y + tolerance]
+      ];
+
+      const features = map.queryRenderedFeatures(searchBox, {
+        layers: [RIVER_LAYER_ID]
+      });
+
+      if (features.length === 0) {
+        return false;
+      }
+
+      const properties = features[0].properties || {};
+
+      // 河川名は W05_004、本文は gaiyou から取得。
+      const riverName =
+        properties.W05_004 || '河川・水路';
+
+      const gaiyou =
+        properties.gaiyou || '概要情報なし';
+
+      // 河川の存続期間。
+      // year_end が 9999 の場合は「現在」と表示します。
+      const startYear =
+        properties.year_cst ?? '';
+
+      const rawEndYear =
+        properties.year_end ?? '';
+
+      let endYear = '';
+
+      if (
+        rawEndYear !== '' &&
+        rawEndYear !== null &&
+        rawEndYear !== undefined
+      ) {
+        endYear = String(rawEndYear) === '9999'
+          ? '現在'
+          : String(rawEndYear);
+      }
+
+      let yearRange = '';
+
+      if (startYear !== '' && endYear !== '') {
+        yearRange = `${startYear}-${endYear}`;
+      } else if (startYear !== '') {
+        yearRange = `${startYear}-`;
+      } else if (endYear !== '') {
+        yearRange = `-${endYear}`;
+      }
+
+      const yearHtml = yearRange
+        ? `<span class="river-years">${escapeHtml(yearRange)}</span>`
+        : '';
+
+      const popupHtml = `
+        <div class="history-popup">
+          <div class="history-title">
+            ${escapeHtml(riverName)}${yearHtml}
+          </div>
+
+          <div class="history-name">
+            ${escapeHtml(gaiyou)}
+          </div>
+        </div>
+      `;
+
+      new mapboxgl.Popup({
+        maxWidth: '360px'
+      })
+        .setLngLat(event.lngLat)
+        .setHTML(popupHtml)
+        .addTo(map);
+
+      return true;
+    }
+
     function showPlaceHistory(event) {
-      const namesByLayer = getHistoricalNames(event.point);
-      const currentPlace = getCurrentPlace(event.point);
+      const namesByLayer =
+        getHistoricalNames(event.point);
+
+      const currentPlace =
+        getCurrentPlace(event.point);
 
       const historyRows = [
-        { year: 1862, layerId: 'map-lu1862' },
-        { year: 1887, layerId: 'map-lu1887' },
-        { year: 1907, layerId: 'map-lu1907' }
+        {
+          year: 1862,
+          layerId: 'map-lu1862'
+        },
+        {
+          year: 1887,
+          layerId: 'map-lu1887'
+        },
+        {
+          year: 1907,
+          layerId: 'map-lu1907'
+        }
       ];
 
       const hasHistoricalName = historyRows.some(
@@ -678,15 +816,23 @@
 
       const historyHtml = historyRows
         .map((row, index) => {
-          const name = namesByLayer[row.layerId] || '該当データなし';
-          const arrow = index < historyRows.length - 1
-            ? '<div class="history-arrow">↓</div>'
-            : '';
+          const name =
+            namesByLayer[row.layerId] ||
+            '該当データなし';
+
+          const arrow =
+            index < historyRows.length - 1
+              ? '<div class="history-arrow">↓</div>'
+              : '';
 
           return `
             <div class="history-row">
-              <div class="history-year">${row.year}年</div>
-              <div class="history-name">${escapeHtml(name)}</div>
+              <div class="history-year">
+                ${row.year}年
+              </div>
+              <div class="history-name">
+                ${escapeHtml(name)}
+              </div>
             </div>
             ${arrow}
           `;
@@ -694,14 +840,23 @@
         .join('');
 
       const categoryHtml = currentPlace.category
-        ? `<div class="history-category">${escapeHtml(currentPlace.category)}</div>`
+        ? `
+          <div class="history-category">
+            ${escapeHtml(currentPlace.category)}
+          </div>
+        `
         : '';
 
       const popupHtml = `
         <div class="history-popup">
-          <div class="history-title">この場所の変遷</div>
+          <div class="history-title">
+            この場所の変遷
+          </div>
+
           ${historyHtml}
+
           <div class="history-arrow">↓</div>
+
           <div class="history-row history-current">
             <div class="history-year">現在</div>
             <div class="history-name">
@@ -712,7 +867,9 @@
         </div>
       `;
 
-      new mapboxgl.Popup({ maxWidth: '320px' })
+      new mapboxgl.Popup({
+        maxWidth: '320px'
+      })
         .setLngLat(event.lngLat)
         .setHTML(popupHtml)
         .addTo(map);
@@ -736,10 +893,19 @@
         currentRailVisible,
         '鉄道路線'
       );
+
+      applyVisibility(
+        RIVER_LAYER_ID,
+        currentRiverVisible,
+        '河川・水路'
+      );
     }
 
     function switchBasemap(type) {
-      if (!styleUrls[type] || type === currentBasemap) {
+      if (
+        !styleUrls[type] ||
+        type === currentBasemap
+      ) {
         return;
       }
 
@@ -747,7 +913,6 @@
       map.setStyle(styleUrls[type]);
     }
 
-    // 初回ロードおよびStyle切替後に表示状態を復元
     map.on('style.load', () => {
       restoreMapState();
     });
@@ -756,6 +921,11 @@
       restoreMapState();
 
       map.on('click', (event) => {
+        // 河川をクリックした場合は河川情報を優先。
+        if (showRiverPopup(event)) {
+          return;
+        }
+
         showPlaceHistory(event);
       });
 
@@ -802,6 +972,18 @@
             RAIL_LAYER_ID,
             currentRailVisible,
             '鉄道路線'
+          );
+        });
+
+      document
+        .getElementById('river-toggle')
+        .addEventListener('change', (event) => {
+          currentRiverVisible = event.target.checked;
+
+          applyVisibility(
+            RIVER_LAYER_ID,
+            currentRiverVisible,
+            '河川・水路'
           );
         });
     });
